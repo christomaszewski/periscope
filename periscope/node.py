@@ -35,7 +35,7 @@ from rclpy.qos import (
     QoSDurabilityPolicy,
 )
 from rclpy.serialization import serialize_message
-from rosidl_runtime_py.utilities import get_message
+from rosidl_runtime_py.utilities import get_message, get_service
 
 import websockets
 from websockets.server import serve as ws_serve
@@ -161,6 +161,7 @@ class PeriscopeNode(Node):
         # Graph state
         self._graph_nodes: dict[str, dict] = {}   # full_name -> {ns, name}
         self._graph_topics: dict[str, dict] = {}   # topic -> {types, pubs, subs}
+        self._disc_services: dict[str, dict] = {}  # srv_name -> {types}
 
         # Subscription state
         self._topic_subs: dict[str, Any] = {}
@@ -219,11 +220,18 @@ class PeriscopeNode(Node):
                 "subs": list(set(subs)),
             }
 
+        services = {}
+        for srv_name, type_list in self.get_service_names_and_types():
+            if srv_name.startswith("/periscope"):
+                continue
+            services[srv_name] = {"types": type_list}
+
         changed = False
         with self._lock:
-            if nodes != self._graph_nodes or topics != self._graph_topics:
+            if nodes != self._graph_nodes or topics != self._graph_topics or services != self._disc_services:
                 self._graph_nodes = nodes
                 self._graph_topics = topics
+                self._disc_services = services
                 changed = True
 
         if changed:
@@ -236,12 +244,14 @@ class PeriscopeNode(Node):
         with self._lock:
             nodes = dict(self._graph_nodes)
             topics = dict(self._graph_topics)
+            services = dict(self._disc_services)
             stats = {k: v.snapshot() for k, v in self._stats.items()}
             sub_topics = list(self._topic_subs.keys())
         return json.dumps({
             "type": "graph",
             "nodes": nodes,
             "topics": topics,
+            "services": services,
             "stats": stats,
             "subscribed": sub_topics,
         })
@@ -327,6 +337,94 @@ class PeriscopeNode(Node):
                 asyncio.ensure_future, self._send_to(clients, payload)
             )
 
+    # ---- Service Schema & Calling -------------------------------------------
+
+    def _get_service_schema(self, srv_name: str) -> dict:
+        with self._lock:
+            info = self._disc_services.get(srv_name)
+        if not info:
+            return {"ok": False, "error": "Service not found"}
+        type_list = info.get("types", [])
+        if not type_list:
+            return {"ok": False, "error": "No type info for service"}
+        srv_type_str = type_list[0]
+        try:
+            srv_class = get_service(srv_type_str)
+            req = srv_class.Request()
+            defaults = msg_to_dict(req)
+            try:
+                field_types = {k: str(v) for k, v in req.get_fields_and_field_types().items()}
+            except Exception:
+                field_types = {}
+            return {
+                "ok": True,
+                "srv_type": srv_type_str,
+                "request_defaults": defaults,
+                "request_fields": field_types,
+            }
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
+    async def _call_service_async(self, ws, srv_name: str, request_data: dict) -> None:
+        def _fail(msg):
+            return json.dumps({"type": "service_result", "service": srv_name, "ok": False, "error": msg})
+
+        with self._lock:
+            info = self._disc_services.get(srv_name)
+        if not info:
+            await ws.send(_fail("Service not found"))
+            return
+        type_list = info.get("types", [])
+        if not type_list:
+            await ws.send(_fail("No type info for service"))
+            return
+        srv_type_str = type_list[0]
+        try:
+            srv_class = get_service(srv_type_str)
+            key = (srv_type_str, srv_name)
+            with self._lock:
+                if key not in self._client_cache:
+                    self._client_cache[key] = self.create_client(srv_class, srv_name)
+                client = self._client_cache[key]
+
+            for _ in range(50):
+                if client.service_is_ready():
+                    break
+                await asyncio.sleep(0.1)
+            if not client.service_is_ready():
+                await ws.send(_fail("Service not ready (timeout 5s)"))
+                return
+
+            req = srv_class.Request()
+            for field, value in (request_data or {}).items():
+                if hasattr(req, field):
+                    try:
+                        setattr(req, field, value)
+                    except Exception:
+                        pass
+
+            future = client.call_async(req)
+            for _ in range(100):
+                if future.done():
+                    break
+                await asyncio.sleep(0.1)
+            if not future.done():
+                await ws.send(_fail("Call timed out (10s)"))
+                return
+
+            exc = future.exception()
+            if exc:
+                await ws.send(_fail(str(exc)))
+                return
+
+            resp = future.result()
+            await ws.send(json.dumps({
+                "type": "service_result", "service": srv_name,
+                "ok": True, "response": msg_to_dict(resp),
+            }))
+        except Exception as e:
+            await ws.send(_fail(str(e)))
+
     def export_snapshots(self, topic: str) -> list:
         with self._lock:
             return list(self._snapshots.get(topic, []))
@@ -394,6 +492,16 @@ class PeriscopeNode(Node):
             await ws.send(json.dumps({
                 "type": "export", "topic": topic, "snapshots": snaps,
             }))
+
+        elif action == "get_schema":
+            srv_name = cmd.get("service", "")
+            result = self._get_service_schema(srv_name)
+            await ws.send(json.dumps({"type": "service_schema", "service": srv_name, **result}))
+
+        elif action == "call_service":
+            srv_name = cmd.get("service", "")
+            request_data = cmd.get("request", {})
+            await self._call_service_async(ws, srv_name, request_data)
 
         elif action == "refresh":
             self._discover()

@@ -93,6 +93,12 @@ body{font-family:var(--sans);background:var(--bg0);color:var(--t0);height:100vh;
 
 /* TOPICS VIEW */
 #topicsView{flex-direction:column;padding:14px;overflow:hidden}
+
+/* SERVICES VIEW */
+#servicesView{flex-direction:column;padding:14px;overflow:hidden}
+.svc-scroll{flex:1;overflow-y:auto}
+.svc-req{width:100%;font-family:var(--mono);font-size:10.5px;background:var(--bg2);color:var(--t0);border:1px solid var(--brd);border-radius:4px;padding:8px;resize:vertical;min-height:80px;outline:none;line-height:1.5}
+.svc-req:focus{border-color:var(--accd)}
 .fbar{display:flex;gap:8px;margin-bottom:12px;flex-shrink:0}
 .fin{flex:1;font-family:var(--mono);font-size:11px;padding:6px 10px;background:var(--bg2);color:var(--t0);border:1px solid var(--brd);border-radius:4px;outline:none}
 .fin:focus{border-color:var(--accd)} .fin::placeholder{color:var(--t2)}
@@ -157,6 +163,7 @@ body{font-family:var(--sans);background:var(--bg0);color:var(--t0);height:100vh;
     <nav class="nav">
       <button class="nav-b on" data-v="graph">Graph</button>
       <button class="nav-b" data-v="topics">Topics</button>
+      <button class="nav-b" data-v="services">Services</button>
     </nav>
   </div>
   <div class="hdr-r">
@@ -228,6 +235,25 @@ body{font-family:var(--sans);background:var(--bg0);color:var(--t0);height:100vh;
     </div>
     <div id="msgC"></div>
   </div>
+
+  <!-- SERVICES -->
+  <div class="view" id="servicesView">
+    <div class="fbar">
+      <input class="fin" id="svcFilter" placeholder="Filter services…">
+      <button class="btn" id="btnSvcRefresh">Refresh</button>
+    </div>
+    <div class="svc-scroll" id="svcScroll">
+      <table class="tbl" id="svcTbl">
+        <thead><tr>
+          <th style="width:20px"></th><th>Service</th><th>Type</th>
+          <th style="width:80px"></th>
+        </tr></thead>
+        <tbody id="svcBody"></tbody>
+      </table>
+      <div class="empty" id="svcEmpty">Waiting for services…</div>
+    </div>
+    <div id="svcC"></div>
+  </div>
 </div>
 <div class="toast" id="toast"></div>
 
@@ -236,11 +262,12 @@ body{font-family:var(--sans);background:var(--bg0);color:var(--t0);height:100vh;
 // =========================================================================
 // State
 // =========================================================================
-const S={ws:null,ok:false,nodes:{},topics:{},stats:{},subs:new Set(),lastMsg:{},viewing:null,
+const S={ws:null,ok:false,nodes:{},topics:{},services:{},stats:{},subs:new Set(),lastMsg:{},viewing:null,viewingSvc:null,
   iso:null,       // isolated topic/node id or null
   highlight:null,  // highlighted node/topic id or null
   hidden:new Set(),// hidden topic names
   collapsed:new Set(), // collapsed namespace prefixes
+  svcCollapsed:new Set(), // collapsed namespace prefixes in services view
   graphHidden:new Set(), // hidden namespace prefixes in graph view
 };
 
@@ -269,11 +296,11 @@ function updC(){$('#dot').classList.toggle('ok',S.ok);$('#cst').textContent=S.ok
 function handle(m){
   switch(m.type){
     case'graph':
-      S.nodes=m.nodes||{};S.topics=m.topics||{};
+      S.nodes=m.nodes||{};S.topics=m.topics||{};S.services=m.services||{};
       if(m.stats)Object.assign(S.stats,m.stats);
       if(m.subscribed)m.subscribed.forEach(t=>S.subs.add(t));
       $('#gload').classList.add('hide');
-      updCounts();renderGraph();renderTopics();break;
+      updCounts();renderGraph();renderTopics();renderServices();break;
     case'stats':Object.assign(S.stats,m.stats||{});updTopicStats();break;
     case'topic_msg':
       S.lastMsg[m.topic]=m;if(m.stats)S.stats[m.topic]=m.stats;
@@ -286,9 +313,19 @@ function handle(m){
       const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(m.snapshots,null,2)],{type:'application/json'}));
       a.download=m.topic.replace(/\//g,'_')+'.json';a.click();URL.revokeObjectURL(a.href);
       toast(`Exported ${m.snapshots.length} msgs`);break;
+    case'service_schema':
+      if(S.viewingSvc!==m.service)break;
+      if(!m.ok){$('#svcC').innerHTML=`<div class="mpanel"><div class="mhdr"><h3>${esc(m.service)}</h3><button class="btn" onclick="closeSvcPanel()">✕</button></div><div class="mbody" style="color:var(--red)">${esc(m.error||'Schema load failed')}</div></div>`;break}
+      {const fh=Object.entries(m.request_fields||{}).map(([k,v])=>`<span style="color:var(--acc)">${esc(k)}</span>: <span style="color:var(--t2)">${esc(String(v))}</span>`).join('<br>');
+      $('#svcC').innerHTML=`<div class="mpanel"><div class="mhdr"><h3>${esc(m.service)}</h3><div style="display:flex;gap:5px;align-items:center"><span class="ttag">${esc(m.srv_type||'')}</span><button class="btn" onclick="closeSvcPanel()">✕</button></div></div><div class="mbody">${fh?`<div style="margin-bottom:8px;line-height:1.8">${fh}</div>`:''}
+      <textarea id="svcReqTA" class="svc-req">${esc(JSON.stringify(m.request_defaults,null,2))}</textarea><div style="display:flex;gap:6px;margin-top:8px"><button class="btn p" onclick="callSvc('${esc(m.service)}')">Call Service</button></div><div id="svcResult" style="margin-top:10px;font-family:var(--mono);font-size:10.5px;line-height:1.6;white-space:pre-wrap;word-break:break-all"></div></div></div>`;}
+      $('#svcC').scrollIntoView({behavior:'smooth'});break;
+    case'service_result':{
+      const re=$('#svcResult');if(!re)break;
+      re.innerHTML=m.ok?`<div style="font-size:10px;color:var(--t2);margin-bottom:4px">Response:</div>${syntHL(JSON.stringify(m.response,null,2))}`:`<span style="color:var(--red)">${esc(m.error||'Call failed')}</span>`;break;}
   }
 }
-function updCounts(){const n=Object.keys(S.nodes).length,t=Object.keys(S.topics).length;$('#counts').textContent=`${n} nodes · ${t} topics`}
+function updCounts(){const n=Object.keys(S.nodes).length,t=Object.keys(S.topics).length,sv=Object.keys(S.services).length;$('#counts').textContent=`${n} nodes · ${t} topics · ${sv} services`}
 
 // =========================================================================
 // Navigation + URL hash
@@ -302,7 +339,8 @@ $$('.nav-b').forEach(b=>b.addEventListener('click',()=>{
 function readHash(){
   const h=location.hash.slice(1);if(!h)return;
   const p=new URLSearchParams(h);
-  if(p.get('view')==='topics'){$$('.nav-b').forEach(x=>x.classList.remove('on'));$$('.view').forEach(x=>x.classList.remove('on'));$('[data-v="topics"]').classList.add('on');$('#topicsView').classList.add('on')}
+  const v=p.get('view');
+  if(v==='topics'||v==='services'){$$('.nav-b').forEach(x=>x.classList.remove('on'));$$('.view').forEach(x=>x.classList.remove('on'));$(`[data-v="${v}"]`).classList.add('on');$(`#${v}View`).classList.add('on')}
   if(p.get('iso'))S.iso=p.get('iso');
   if(p.get('topic'))S.viewing=p.get('topic');
 }
@@ -324,6 +362,7 @@ document.addEventListener('keydown',e=>{
     if(S.iso){exitIso();return}
     if(S.highlight){clearHighlight();return}
     if(S.viewing){closeMsg();return}
+    if(S.viewingSvc){closeSvcPanel();return}
     closePanel();
   }
   if((e.ctrlKey||e.metaKey)&&e.key==='k'){e.preventDefault();$('#gsearch').focus()}
@@ -751,6 +790,84 @@ function closeMsg(){S.viewing=null;$('#msgC').innerHTML='';writeHash()}
 
 $('#topicFilter').addEventListener('input',renderTopics);
 $('#btnRefresh').addEventListener('click',()=>send({action:'refresh'}));
+
+// =========================================================================
+// SERVICES TABLE — multi-level tree
+// =========================================================================
+let _svcAutoCollapsed = false;
+
+function renderServices() {
+  const filter = $('#svcFilter').value.toLowerCase().trim();
+
+  if (!_svcAutoCollapsed && Object.keys(S.services).length > 0) {
+    _svcAutoCollapsed = true;
+    Object.keys(S.services).forEach(s => {
+      const parts = s.split('/').filter(Boolean);
+      for (let i = 1; i < parts.length; i++) S.svcCollapsed.add('/' + parts.slice(0, i).join('/'));
+    });
+  }
+
+  const allNames = Object.keys(S.services).filter(n => !filter || n.toLowerCase().includes(filter)).sort();
+  const tree = buildTree(allNames);
+  $('#svcBody').innerHTML = renderSvcTreeHTML(tree, '', 0, filter, false);
+  $('#svcEmpty').style.display = allNames.length ? 'none' : 'block';
+}
+
+function renderSvcTreeHTML(node, prefix, depth, filter, parentHidden) {
+  let html = '';
+  const sortedChildren = [...node.children.entries()].sort((a,b) => a[0].localeCompare(b[0]));
+  for (const [seg, child] of sortedChildren) {
+    const fullPrefix = prefix + '/' + seg;
+    const selfCollapsed = S.svcCollapsed.has(fullPrefix);
+    const countUnder = countTopics(child);
+    const indent = depth * 16;
+    const childrenHidden = parentHidden || selfCollapsed;
+
+    html += `<tr class="ns-row${parentHidden?' hidden-row':''}" onclick="toggleSvcNs('${esc(fullPrefix)}')">
+      <td colspan="4" style="padding-left:${8+indent}px">
+        <span class="ns-caret ${selfCollapsed?'':'open'}">▶</span>${esc(seg)}<span class="ns-count">(${countUnder})</span>
+      </td></tr>`;
+
+    for (const s of child.topics.sort()) {
+      if (filter && !s.toLowerCase().includes(filter)) continue;
+      const info = S.services[s]; if (!info) continue;
+      html += `<tr class="topic-row${childrenHidden?' hidden-row':''}" data-svc="${esc(s)}">
+        <td></td>
+        <td class="tname" title="${esc(s)}">${esc(s)}</td>
+        <td><span class="ttag">${esc((info.types||[])[0]||'?')}</span></td>
+        <td style="text-align:right"><button class="btn p" onclick="loadSvcSchema('${esc(s)}')">Call</button></td>
+      </tr>`;
+    }
+    html += renderSvcTreeHTML(child, fullPrefix, depth+1, filter, childrenHidden);
+  }
+  return html;
+}
+
+function toggleSvcNs(prefix) {
+  if (S.svcCollapsed.has(prefix)) S.svcCollapsed.delete(prefix);
+  else S.svcCollapsed.add(prefix);
+  renderServices();
+}
+
+function loadSvcSchema(svcName) {
+  S.viewingSvc = svcName;
+  $('#svcC').innerHTML = `<div class="mpanel"><div class="mhdr"><h3>${esc(svcName)}</h3><button class="btn" onclick="closeSvcPanel()">✕</button></div><div class="mbody" style="color:var(--t2)">Loading schema…</div></div>`;
+  $('#svcC').scrollIntoView({behavior:'smooth'});
+  send({action:'get_schema', service:svcName});
+}
+
+function closeSvcPanel() { S.viewingSvc=null; $('#svcC').innerHTML=''; }
+
+function callSvc(svcName) {
+  const ta = $('#svcReqTA'); if (!ta) return;
+  let req = {};
+  try { req = JSON.parse(ta.value); } catch(e) { toast('Invalid JSON: '+e.message, true); return; }
+  const re = $('#svcResult'); if (re) re.innerHTML = '<span style="color:var(--t2)">Calling…</span>';
+  send({action:'call_service', service:svcName, request:req});
+}
+
+$('#svcFilter').addEventListener('input', renderServices);
+$('#btnSvcRefresh').addEventListener('click', ()=>send({action:'refresh'}));
 
 // =========================================================================
 // Boot
