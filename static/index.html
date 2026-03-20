@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PERISCOPE</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&family=DM+Sans:wght@300;400;500;600&display=swap');
+:root {
+  --bg0:#08090c; --bg1:#0e1017; --bg2:#151822; --bg3:#1c2030;
+  --brd:#252a3a; --brdh:#3a4260;
+  --t0:#e4e8f0; --t1:#8e99b0; --t2:#5a6480;
+  --acc:#38bdf8; --acc2:#22d3ee; --accd:#1a4a66;
+  --grn:#4ade80; --yel:#facc15; --red:#f87171; --ora:#fb923c;
+  --mono:'JetBrains Mono',monospace; --sans:'DM Sans',sans-serif;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:var(--sans);background:var(--bg0);color:var(--t0);height:100vh;display:flex;flex-direction:column;overflow:hidden}
+
+/* HEADER */
+.hdr{display:flex;align-items:center;justify-content:space-between;padding:0 16px;height:44px;background:var(--bg1);border-bottom:1px solid var(--brd);flex-shrink:0}
+.hdr-l{display:flex;align-items:center;gap:12px}
+.logo{font-family:var(--mono);font-size:13px;font-weight:700;letter-spacing:1.5px;color:var(--acc)}
+.logo span{color:var(--t2);font-weight:300}
+.nav{display:flex}
+.nav-b{font-family:var(--mono);font-size:10px;font-weight:500;letter-spacing:.5px;text-transform:uppercase;color:var(--t2);background:none;border:none;padding:13px 14px;cursor:pointer;border-bottom:2px solid transparent;transition:.15s}
+.nav-b:hover{color:var(--t1)} .nav-b.on{color:var(--acc);border-bottom-color:var(--acc)}
+.hdr-r{display:flex;align-items:center;gap:8px}
+.badge{font-family:var(--mono);font-size:9px;color:var(--t2);padding:2px 7px;background:var(--bg2);border:1px solid var(--brd);border-radius:3px}
+.conn{display:flex;align-items:center;gap:5px;font-family:var(--mono);font-size:9px;color:var(--t2)}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--red);transition:.3s} .dot.ok{background:var(--grn)}
+
+/* MAIN LAYOUT */
+.main{flex:1;display:flex;overflow:hidden}
+.view{display:none;flex:1;overflow:hidden} .view.on{display:flex}
+
+/* GRAPH VIEW — split: canvas + optional side panel */
+#graphView{position:relative;flex-direction:column}
+#graphWrap{display:flex;flex:1;overflow:hidden}
+#graphCanvas{flex:1;background:var(--bg0);position:relative;min-width:200px}
+#graphCanvas svg{width:100%;height:100%}
+
+/* Graph search bar */
+.gsearch{position:absolute;top:10px;left:10px;z-index:10;display:flex;gap:6px}
+.gsearch input{font-family:var(--mono);font-size:11px;padding:5px 10px;width:220px;background:var(--bg1);color:var(--t0);border:1px solid var(--brd);border-radius:4px;outline:none}
+.gsearch input:focus{border-color:var(--accd)}
+.gsearch input::placeholder{color:var(--t2)}
+
+/* Graph loading */
+.gload{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:var(--t2);font-family:var(--mono);font-size:11px;pointer-events:none;transition:opacity .4s} .gload.hide{opacity:0}
+.spin{width:24px;height:24px;border:2px solid var(--brd);border-top-color:var(--acc);border-radius:50%;animation:sp .8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+
+/* Graph isolation banner */
+.iso-bar{position:absolute;top:10px;right:10px;z-index:10;display:none;align-items:center;gap:8px;font-family:var(--mono);font-size:10px;color:var(--t1);background:var(--bg1);border:1px solid var(--brd);border-radius:4px;padding:5px 10px}
+.iso-bar.on{display:flex}
+.iso-bar button{font-family:var(--mono);font-size:10px;background:var(--bg3);color:var(--t1);border:1px solid var(--brd);border-radius:3px;padding:3px 8px;cursor:pointer}
+.iso-bar button:hover{background:var(--brd);color:var(--t0)}
+
+/* Graph legend */
+.gleg{position:absolute;bottom:10px;left:10px;display:flex;gap:14px;font-family:var(--mono);font-size:9px;color:var(--t2);background:var(--bg1);border:1px solid var(--brd);border-radius:4px;padding:5px 10px}
+.gleg-i{display:flex;align-items:center;gap:4px}
+
+/* Graph namespace filter */
+.gfilter{position:absolute;bottom:10px;right:10px;z-index:10}
+.gfilter-btn{font-family:var(--mono);font-size:9px;padding:4px 10px;background:var(--bg1);color:var(--t2);border:1px solid var(--brd);border-radius:4px;cursor:pointer}
+.gfilter-btn:hover{color:var(--t1);background:var(--bg2)}
+.gfilter-panel{display:none;position:absolute;bottom:28px;right:0;background:var(--bg1);border:1px solid var(--brd);border-radius:4px;padding:8px;min-width:180px;max-height:300px;overflow-y:auto}
+.gfilter-panel.on{display:block}
+.gfilter-panel label{display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:10px;color:var(--t1);padding:3px 0;cursor:pointer}
+.gfilter-panel label:hover{color:var(--t0)}
+.gfilter-panel input[type=checkbox]{accent-color:var(--acc)}
+
+/* Side panel */
+#sidePanel{display:none;width:320px;min-width:200px;max-width:50vw;background:var(--bg1);border-left:1px solid var(--brd);flex-shrink:0;overflow-y:auto;flex-direction:column}
+#sidePanel.on{display:flex}
+.sp-hdr{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-bottom:1px solid var(--brd);flex-shrink:0}
+.sp-hdr h3{font-family:var(--mono);font-size:12px;font-weight:500;color:var(--acc);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sp-close{font-family:var(--mono);font-size:11px;background:none;border:1px solid var(--brd);border-radius:3px;color:var(--t2);padding:2px 8px;cursor:pointer}
+.sp-close:hover{color:var(--t0);background:var(--bg3)}
+.sp-body{padding:12px;font-family:var(--mono);font-size:11px;color:var(--t1);flex:1;overflow-y:auto}
+.sp-section{margin-bottom:14px}
+.sp-label{font-size:9px;text-transform:uppercase;letter-spacing:.5px;color:var(--t2);margin-bottom:4px}
+.sp-list{list-style:none;padding:0}
+.sp-list li{padding:3px 0;border-bottom:1px solid var(--bg2)}
+.sp-list li:last-child{border:none}
+.sp-stat{display:flex;justify-content:space-between;padding:3px 0}
+.sp-stat .v{color:var(--acc)}
+
+/* Resize handle */
+.resize-h{width:4px;cursor:col-resize;background:transparent;flex-shrink:0;position:relative}
+.resize-h:hover,.resize-h.active{background:var(--acc);opacity:.3}
+
+/* TOPICS VIEW */
+#topicsView{flex-direction:column;padding:14px;overflow:hidden}
+.fbar{display:flex;gap:8px;margin-bottom:12px;flex-shrink:0}
+.fin{flex:1;font-family:var(--mono);font-size:11px;padding:6px 10px;background:var(--bg2);color:var(--t0);border:1px solid var(--brd);border-radius:4px;outline:none}
+.fin:focus{border-color:var(--accd)} .fin::placeholder{color:var(--t2)}
+.btn{font-family:var(--mono);font-size:10px;font-weight:500;padding:6px 12px;background:var(--bg3);color:var(--t1);border:1px solid var(--brd);border-radius:4px;cursor:pointer;transition:.15s;white-space:nowrap}
+.btn:hover{background:var(--brd);color:var(--t0)}
+.btn.p{background:var(--accd);color:var(--acc);border-color:var(--accd)} .btn.p:hover{background:var(--acc);color:var(--bg0)}
+.btn.r{color:var(--red);border-color:#5c1a1a}
+
+/* Pinned subscribed topics */
+.pinned-section{flex-shrink:0;max-height:35vh;overflow-y:auto;border-bottom:2px solid var(--acc);margin-bottom:0}
+.pinned-label{font-family:var(--mono);font-size:9px;text-transform:uppercase;letter-spacing:.8px;color:var(--acc);padding:6px 8px 4px;background:var(--bg1);position:sticky;top:0;z-index:3}
+.pinned-section .tbl td{background:var(--bg1)}
+.pinned-section .tbl tr:hover td{background:var(--bg2)}
+
+.topics-scroll{flex:1;overflow-y:auto}
+.tbl{width:100%;border-collapse:collapse}
+.tbl th{font-family:var(--mono);font-size:9px;font-weight:500;text-transform:uppercase;letter-spacing:.5px;color:var(--t2);text-align:left;padding:7px 8px;border-bottom:1px solid var(--brd);position:sticky;top:0;background:var(--bg0);z-index:2}
+.tbl td{padding:5px 8px;border-bottom:1px solid var(--bg2);font-family:var(--mono);font-size:10.5px;color:var(--t1)}
+.tbl tr:hover td{background:var(--bg2)}
+.tname{color:var(--t0);font-weight:500;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ttag{font-size:9px;padding:1px 5px;background:var(--bg3);border:1px solid var(--brd);border-radius:3px;color:var(--t2);white-space:nowrap}
+.hzd{display:inline-block;width:5px;height:5px;border-radius:50%;background:var(--t2)}
+.hzd.live{background:var(--grn);animation:pu 1.2s infinite} .hzd.slow{background:var(--yel)} .hzd.dead{background:var(--red)}
+@keyframes pu{0%,100%{opacity:1}50%{opacity:.4}}
+
+/* Namespace tree */
+.ns-row{cursor:pointer;user-select:none}
+.ns-row td{font-weight:600;color:var(--t2);padding-top:6px!important;padding-bottom:6px!important}
+.ns-row:hover td{color:var(--t1);background:var(--bg2)}
+.ns-caret{font-size:8px;display:inline-block;transition:transform .15s;margin-right:4px;color:var(--t2)}
+.ns-caret.open{transform:rotate(90deg)}
+.topic-row.hidden-row,.ns-row.hidden-row{display:none}
+.ns-count{font-weight:300;color:var(--t2);margin-left:4px}
+
+/* Message viewer */
+.mpanel{background:var(--bg1);border:1px solid var(--brd);border-radius:6px;margin-top:10px;overflow:hidden;flex-shrink:0}
+.mhdr{display:flex;align-items:center;justify-content:space-between;padding:7px 12px;background:var(--bg2);border-bottom:1px solid var(--brd)}
+.mhdr h3{font-family:var(--mono);font-size:11px;font-weight:500;color:var(--acc)}
+.mbody{padding:10px 12px;max-height:300px;overflow-y:auto;font-family:var(--mono);font-size:10.5px;line-height:1.6;color:var(--t1);white-space:pre-wrap;word-break:break-all}
+
+.empty{text-align:center;padding:50px 20px;color:var(--t2);font-family:var(--mono);font-size:11px}
+.toast{position:fixed;bottom:14px;right:14px;font-family:var(--mono);font-size:10px;padding:8px 14px;background:var(--bg3);color:var(--t0);border:1px solid var(--brd);border-radius:4px;opacity:0;transform:translateY(6px);transition:.2s;z-index:300;pointer-events:none;max-width:380px}
+.toast.show{opacity:1;transform:translateY(0)} .toast.err{border-color:#5c1a1a;color:var(--red)}
+
+/* Graph SVG styles */
+.g-node circle{stroke-width:1.5px;cursor:pointer;transition:r .15s}
+.g-node text{font-family:var(--mono);font-size:9px;fill:var(--t1);pointer-events:none;text-anchor:middle}
+.g-topic rect{rx:4;ry:4;cursor:pointer;stroke-width:1px}
+.g-topic text{font-family:var(--mono);font-size:8px;fill:var(--t1);pointer-events:none;text-anchor:middle;dominant-baseline:central}
+.g-topic .badge-g{font-size:7px;fill:var(--t2)}
+.g-link{stroke-width:1;fill:none;opacity:.35}
+.g-link.pub{stroke:var(--acc)} .g-link.sub{stroke:var(--grn)}
+.dimmed{opacity:.08!important}
+.highlighted circle,.highlighted rect{stroke-width:2.5px!important}
+::-webkit-scrollbar{width:4px} ::-webkit-scrollbar-track{background:var(--bg1)} ::-webkit-scrollbar-thumb{background:var(--brd);border-radius:2px}
+</style>
+</head>
+<body>
+<div class="hdr">
+  <div class="hdr-l">
+    <div class="logo">PERI<span>SCOPE</span></div>
+    <nav class="nav">
+      <button class="nav-b on" data-v="graph">Graph</button>
+      <button class="nav-b" data-v="topics">Topics</button>
+    </nav>
+  </div>
+  <div class="hdr-r">
+    <span class="badge" id="counts">—</span>
+    <div class="conn"><div class="dot" id="dot"></div><span id="cst">connecting</span></div>
+  </div>
+</div>
+
+<div class="main">
+  <!-- GRAPH -->
+  <div class="view on" id="graphView">
+    <div id="graphWrap">
+      <div id="graphCanvas">
+        <div class="gsearch"><input id="gsearch" placeholder="Search nodes & topics… (Ctrl+K)"></div>
+        <div class="iso-bar" id="isoBar"><span id="isoLabel"></span><button onclick="exitIso()">✕ Exit isolation</button></div>
+        <div class="gload" id="gload"><div class="spin"></div>Discovering ROS2 graph…</div>
+        <div class="gleg">
+          <div class="gleg-i"><div style="width:8px;height:8px;border-radius:50%;background:var(--acc)"></div>Node</div>
+          <div class="gleg-i"><div style="width:10px;height:6px;border-radius:2px;background:var(--ora)"></div>Topic</div>
+          <div class="gleg-i"><div style="width:14px;border-top:1.5px solid var(--acc);opacity:.5"></div>Pub</div>
+          <div class="gleg-i"><div style="width:14px;border-top:1.5px dashed var(--grn);opacity:.5"></div>Sub</div>
+        </div>
+        <div class="gfilter">
+          <button class="gfilter-btn" onclick="toggleGraphFilter()">Filter namespaces</button>
+          <div class="gfilter-panel" id="gfilterPanel"></div>
+        </div>
+      </div>
+      <div class="resize-h" id="resizeH"></div>
+      <div id="sidePanel">
+        <div class="sp-hdr"><h3 id="spTitle">—</h3><button class="sp-close" onclick="closePanel()">✕</button></div>
+        <div class="sp-body" id="spBody"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOPICS -->
+  <div class="view" id="topicsView">
+    <div class="fbar">
+      <input class="fin" id="topicFilter" placeholder="Filter topics…">
+      <button class="btn" id="btnRefresh">Refresh</button>
+    </div>
+    <!-- Pinned subscribed topics -->
+    <div class="pinned-section" id="pinnedSection" style="display:none">
+      <div class="pinned-label">Subscribed</div>
+      <table class="tbl">
+        <thead><tr>
+          <th style="width:20px"></th><th>Topic</th><th>Type</th>
+          <th style="width:50px">Pubs</th><th style="width:50px">Subs</th>
+          <th style="width:70px">Hz</th><th style="width:60px">Jitter</th>
+          <th style="width:65px">CDR</th><th style="width:70px">BW</th>
+          <th style="width:100px"></th>
+        </tr></thead>
+        <tbody id="pinnedBody"></tbody>
+      </table>
+    </div>
+    <!-- Scrolling topic tree -->
+    <div class="topics-scroll" id="topicsScroll">
+      <table class="tbl" id="topicTbl">
+        <thead><tr>
+          <th style="width:20px"></th><th>Topic</th><th>Type</th>
+          <th style="width:50px">Pubs</th><th style="width:50px">Subs</th>
+          <th style="width:70px">Hz</th><th style="width:60px">Jitter</th>
+          <th style="width:65px">CDR</th><th style="width:70px">BW</th>
+          <th style="width:100px"></th>
+        </tr></thead>
+        <tbody id="topicBody"></tbody>
+      </table>
+      <div class="empty" id="tempty">Waiting for topics…</div>
+    </div>
+    <div id="msgC"></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<script>
+// =========================================================================
+// State
+// =========================================================================
+const S={ws:null,ok:false,nodes:{},topics:{},stats:{},subs:new Set(),lastMsg:{},viewing:null,
+  iso:null,       // isolated topic/node id or null
+  highlight:null,  // highlighted node/topic id or null
+  hidden:new Set(),// hidden topic names
+  collapsed:new Set(), // collapsed namespace prefixes
+  graphHidden:new Set(), // hidden namespace prefixes in graph view
+};
+
+const $=s=>document.querySelector(s), $$=s=>document.querySelectorAll(s);
+function esc(s){const d=document.createElement('div');d.textContent=s;return d.innerHTML}
+function fmtB(b){return b<1024?b+' B':b<1048576?(b/1024).toFixed(1)+' KB':(b/1048576).toFixed(1)+' MB'}
+function hzC(h){return h>1?'live':h>0?'slow':'dead'}
+
+let _tt;
+function toast(t,e){const el=$('#toast');el.textContent=t;el.className='toast show'+(e?' err':'');clearTimeout(_tt);_tt=setTimeout(()=>el.classList.remove('show'),3000)}
+function syntHL(j){return j.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/("(\\u[\da-fA-F]{4}|\\[^u]|[^\\"])*"(\s*:)?)/g,m=>{let c='color:var(--ora)';if(/:$/.test(m))c='color:var(--acc)';return`<span style="${c}">${m}</span>`}).replace(/\b(true|false)\b/g,'<span style="color:var(--yel)">$1</span>').replace(/\bnull\b/g,'<span style="color:var(--t2)">null</span>').replace(/\b(-?\d+\.?\d*([eE][+-]?\d+)?)\b/g,'<span style="color:var(--grn)">$1</span>')}
+
+// =========================================================================
+// WebSocket
+// =========================================================================
+function connect(){
+  const ws=new WebSocket(`ws://${location.hostname}:9090`);
+  ws.onopen=()=>{S.ws=ws;S.ok=true;updC();toast('Connected')};
+  ws.onclose=()=>{S.ws=null;S.ok=false;updC();setTimeout(connect,2000)};
+  ws.onerror=()=>ws.close();
+  ws.onmessage=e=>{try{handle(JSON.parse(e.data))}catch(er){console.error(er)}};
+}
+function send(o){if(S.ws?.readyState===1)S.ws.send(JSON.stringify(o))}
+function updC(){$('#dot').classList.toggle('ok',S.ok);$('#cst').textContent=S.ok?'connected':'reconnecting'}
+
+function handle(m){
+  switch(m.type){
+    case'graph':
+      S.nodes=m.nodes||{};S.topics=m.topics||{};
+      if(m.stats)Object.assign(S.stats,m.stats);
+      if(m.subscribed)m.subscribed.forEach(t=>S.subs.add(t));
+      $('#gload').classList.add('hide');
+      updCounts();renderGraph();renderTopics();break;
+    case'stats':Object.assign(S.stats,m.stats||{});updTopicStats();break;
+    case'topic_msg':
+      S.lastMsg[m.topic]=m;if(m.stats)S.stats[m.topic]=m.stats;
+      if(S.viewing===m.topic)showMsg(m);updTopicStats();break;
+    case'sub_ack':
+      if(m.ok){S.subs.add(m.topic);toast(`Subscribed: ${m.topic}`)}
+      else toast(m.error||'Failed',true);renderTopics();break;
+    case'unsub_ack':S.subs.delete(m.topic);renderTopics();break;
+    case'export':
+      const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(m.snapshots,null,2)],{type:'application/json'}));
+      a.download=m.topic.replace(/\//g,'_')+'.json';a.click();URL.revokeObjectURL(a.href);
+      toast(`Exported ${m.snapshots.length} msgs`);break;
+  }
+}
+function updCounts(){const n=Object.keys(S.nodes).length,t=Object.keys(S.topics).length;$('#counts').textContent=`${n} nodes · ${t} topics`}
+
+// =========================================================================
+// Navigation + URL hash
+// =========================================================================
+$$('.nav-b').forEach(b=>b.addEventListener('click',()=>{
+  $$('.nav-b').forEach(x=>x.classList.remove('on'));$$('.view').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on');$(`#${b.dataset.v}View`).classList.add('on');
+  if(b.dataset.v==='graph')renderGraph();
+}));
+
+function readHash(){
+  const h=location.hash.slice(1);if(!h)return;
+  const p=new URLSearchParams(h);
+  if(p.get('view')==='topics'){$$('.nav-b').forEach(x=>x.classList.remove('on'));$$('.view').forEach(x=>x.classList.remove('on'));$('[data-v="topics"]').classList.add('on');$('#topicsView').classList.add('on')}
+  if(p.get('iso'))S.iso=p.get('iso');
+  if(p.get('topic'))S.viewing=p.get('topic');
+}
+function writeHash(){
+  const p=new URLSearchParams();
+  const activeView=document.querySelector('.nav-b.on')?.dataset.v;
+  if(activeView&&activeView!=='graph')p.set('view',activeView);
+  if(S.iso)p.set('iso',S.iso);
+  if(S.viewing)p.set('topic',S.viewing);
+  history.replaceState(null,'','#'+p.toString());
+}
+readHash();
+
+// =========================================================================
+// Keyboard
+// =========================================================================
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){
+    if(S.iso){exitIso();return}
+    if(S.highlight){clearHighlight();return}
+    if(S.viewing){closeMsg();return}
+    closePanel();
+  }
+  if((e.ctrlKey||e.metaKey)&&e.key==='k'){e.preventDefault();$('#gsearch').focus()}
+});
+
+// =========================================================================
+// D3 GRAPH
+// =========================================================================
+let svg,gLinks,gTopics,gNodes,simulation,zoom;
+
+function initGraph(){
+  const c=$('#graphCanvas');
+  svg=d3.select(c).append('svg').attr('width','100%').attr('height','100%');
+  const defs=svg.append('defs');
+  [['arrow-pub','var(--acc)'],['arrow-sub','var(--grn)']].forEach(([id,col])=>{
+    defs.append('marker').attr('id',id).attr('viewBox','0 0 10 6').attr('refX',10).attr('refY',3)
+      .attr('markerWidth',7).attr('markerHeight',5).attr('orient','auto')
+      .append('path').attr('d','M0,0L10,3L0,6').attr('fill',col).attr('opacity',.5);
+  });
+  const g=svg.append('g');
+  gLinks=g.append('g');gTopics=g.append('g');gNodes=g.append('g');
+  zoom=d3.zoom().scaleExtent([.1,4]).on('zoom',e=>g.attr('transform',e.transform));
+  svg.call(zoom);
+}
+
+// Rate → color (cold=dim blue, hot=red)
+function rateColor(hz){
+  if(!hz||hz<=0)return'var(--brd)';
+  const t=Math.min(hz/50,1);// 50Hz = max heat
+  const r=Math.round(55+200*t),g=Math.round(180-140*t),b=Math.round(248-200*t);
+  return`rgb(${r},${g},${b})`;
+}
+
+function renderGraph(){
+  if(!svg)initGraph();
+  const c=$('#graphCanvas'),w=c.clientWidth||800,h=c.clientHeight||600;
+
+  let nodeData=Object.entries(S.nodes).map(([id,d])=>({id,...d,kind:'node'}));
+  let topicData=Object.entries(S.topics).map(([id,d])=>({id,...d,kind:'topic'}));
+  let links=[];
+
+  for(const[tid,info]of Object.entries(S.topics)){
+    for(const p of(info.pubs||[]))links.push({source:p,target:tid,rel:'pub'});
+    for(const s of(info.subs||[]))links.push({source:tid,target:s,rel:'sub'});
+  }
+
+  // Namespace filter — hide topics matching any hidden prefix
+  if(S.graphHidden.size>0){
+    const isHiddenTopic=id=>[...S.graphHidden].some(p=>id.startsWith(p+'/'));
+    topicData=topicData.filter(d=>!isHiddenTopic(d.id));
+    const visibleTopics=new Set(topicData.map(d=>d.id));
+    links=links.filter(l=>{const s=l.source.id||l.source,t=l.target.id||l.target;return visibleTopics.has(s)||visibleTopics.has(t)});
+    // Remove orphan nodes (no remaining links)
+    const linkedNodes=new Set();
+    links.forEach(l=>{linkedNodes.add(l.source.id||l.source);linkedNodes.add(l.target.id||l.target)});
+    nodeData=nodeData.filter(d=>linkedNodes.has(d.id));
+  }
+
+  // Update namespace filter panel
+  updateGraphFilterPanel();
+
+  // Isolation filter
+  if(S.iso){
+    const connected=new Set([S.iso]);
+    links.forEach(l=>{
+      const src=l.source.id||l.source,tgt=l.target.id||l.target;
+      if(src===S.iso||tgt===S.iso){connected.add(src);connected.add(tgt)}
+    });
+    nodeData=nodeData.filter(d=>connected.has(d.id));
+    topicData=topicData.filter(d=>connected.has(d.id));
+    links=links.filter(l=>{const s=l.source.id||l.source,t=l.target.id||l.target;return connected.has(s)&&connected.has(t)});
+  }
+
+  const allNodes=[...nodeData,...topicData];
+
+  // Links
+  const link=gLinks.selectAll('line').data(links,d=>`${d.source.id||d.source}-${d.target.id||d.target}-${d.rel}`);
+  link.exit().remove();
+  const linkE=link.enter().append('line').attr('class',d=>`g-link ${d.rel}`).attr('marker-end',d=>d.rel==='pub'?'url(#arrow-pub)':'url(#arrow-sub)').attr('stroke-dasharray',d=>d.rel==='sub'?'4,3':null);
+  const linkM=linkE.merge(link);
+
+  // Topics
+  const topic=gTopics.selectAll('g.g-topic').data(topicData,d=>d.id);
+  topic.exit().remove();
+  const topicE=topic.enter().append('g').attr('class','g-topic');
+  const tw=d=>Math.max(d.id.split('/').pop().length*5.5+24,55);
+  topicE.append('rect').attr('width',tw).attr('height',22).attr('x',d=>-tw(d)/2).attr('y',-11).attr('fill','var(--bg2)').attr('stroke','var(--ora)');
+  topicE.append('text').text(d=>d.id.split('/').pop()||d.id).attr('dy','.3em');
+  // Pub/sub count badges
+  topicE.append('text').attr('class','badge-g').attr('dy','.3em').attr('dx',d=>tw(d)/2+4);
+  topicE.append('title').text(d=>d.id+(d.types?` [${d.types[0]}]`:''));
+  topicE.on('dblclick',(e,d)=>{e.stopPropagation();isolate(d.id)});
+  topicE.on('click',(e,d)=>{e.stopPropagation();showTopicPanel(d.id)});
+  topicE.call(d3.drag().on('start',(e,d)=>{if(!e.active)simulation.alphaTarget(.3).restart();d.fx=d.x;d.fy=d.y}).on('drag',(e,d)=>{d.fx=e.x;d.fy=e.y}).on('end',(e,d)=>{if(!e.active)simulation.alphaTarget(0);d.fx=null;d.fy=null}));
+  const topicM=topicE.merge(topic);
+
+  // Update topic colors by rate + badges
+  topicM.select('rect').attr('stroke',d=>{const st=S.stats[d.id];return st?.hz?rateColor(st.hz):'var(--ora)'});
+  topicM.select('.badge-g').text(d=>{const np=(d.pubs||[]).length,ns=(d.subs||[]).length;return`${np}↑${ns}↓`});
+
+  // Nodes
+  const node=gNodes.selectAll('g.g-node').data(nodeData,d=>d.id);
+  node.exit().remove();
+  const nodeE=node.enter().append('g').attr('class','g-node');
+  nodeE.append('circle').attr('r',7).attr('fill','var(--acc)').attr('stroke','var(--acc2)').attr('opacity',.85);
+  nodeE.append('text').text(d=>d.name).attr('dy',-12);
+  nodeE.append('title').text(d=>d.id);
+  nodeE.on('click',(e,d)=>{e.stopPropagation();highlightNode(d.id)});
+  nodeE.on('dblclick',(e,d)=>{e.stopPropagation();isolate(d.id)});
+  nodeE.call(d3.drag().on('start',(e,d)=>{if(!e.active)simulation.alphaTarget(.3).restart();d.fx=d.x;d.fy=d.y}).on('drag',(e,d)=>{d.fx=e.x;d.fy=e.y}).on('end',(e,d)=>{if(!e.active)simulation.alphaTarget(0);d.fx=null;d.fy=null}));
+  const nodeM=nodeE.merge(node);
+
+  // Highlighting
+  applyHighlight(linkM,topicM,nodeM);
+
+  // Click background to clear
+  svg.on('click',()=>{clearHighlight();closePanel()});
+
+  function ticked(){
+    linkM.attr('x1',d=>d.source.x).attr('y1',d=>d.source.y).attr('x2',d=>d.target.x).attr('y2',d=>d.target.y);
+    topicM.attr('transform',d=>`translate(${d.x},${d.y})`);
+    nodeM.attr('transform',d=>`translate(${d.x},${d.y})`);
+  }
+
+  if(simulation)simulation.stop();
+  simulation=d3.forceSimulation(allNodes)
+    .force('link',d3.forceLink(links).id(d=>d.id).distance(S.iso?120:90).strength(.4))
+    .force('charge',d3.forceManyBody().strength(S.iso?-300:-200))
+    .force('center',d3.forceCenter(w/2,h/2))
+    .force('collision',d3.forceCollide().radius(30))
+    .on('tick',ticked).alpha(.6).restart();
+}
+
+// Isolation
+function isolate(id){S.iso=id;$('#isoBar').classList.add('on');$('#isoLabel').textContent=`Isolated: ${id}`;writeHash();renderGraph()}
+function exitIso(){S.iso=null;$('#isoBar').classList.remove('on');writeHash();renderGraph()}
+
+// Highlight
+function highlightNode(id){
+  S.highlight=id;
+  const connected=new Set([id]);
+  Object.entries(S.topics).forEach(([tid,info])=>{
+    if((info.pubs||[]).includes(id)||(info.subs||[]).includes(id)){
+      connected.add(tid);
+      (info.pubs||[]).forEach(p=>connected.add(p));
+      (info.subs||[]).forEach(s=>connected.add(s));
+    }
+  });
+  gNodes.selectAll('g.g-node').classed('dimmed',d=>!connected.has(d.id)).classed('highlighted',d=>d.id===id);
+  gTopics.selectAll('g.g-topic').classed('dimmed',d=>!connected.has(d.id));
+  gLinks.selectAll('line').classed('dimmed',d=>{const s=d.source.id||d.source,t=d.target.id||d.target;return!connected.has(s)||!connected.has(t)});
+  showNodePanel(id);
+}
+function clearHighlight(){
+  S.highlight=null;
+  gNodes.selectAll('.g-node').classed('dimmed',false).classed('highlighted',false);
+  gTopics.selectAll('.g-topic').classed('dimmed',false);
+  gLinks.selectAll('line').classed('dimmed',false);
+}
+function applyHighlight(linkM,topicM,nodeM){
+  if(!S.highlight)return;
+  highlightNode(S.highlight);// reapply
+}
+
+// Side panel
+function showNodePanel(id){
+  const n=S.nodes[id];if(!n)return;
+  const pubs=[],subs=[];
+  Object.entries(S.topics).forEach(([tid,info])=>{
+    if((info.pubs||[]).includes(id))pubs.push(tid);
+    if((info.subs||[]).includes(id))subs.push(tid);
+  });
+  $('#spTitle').textContent=n.name;
+  $('#spBody').innerHTML=`
+    <div class="sp-section"><div class="sp-label">Full name</div>${esc(id)}</div>
+    <div class="sp-section"><div class="sp-label">Namespace</div>${esc(n.ns)}</div>
+    <div class="sp-section"><div class="sp-label">Publishes (${pubs.length})</div><ul class="sp-list">${pubs.map(t=>`<li>${esc(t)}</li>`).join('')||'<li style="color:var(--t2)">none</li>'}</ul></div>
+    <div class="sp-section"><div class="sp-label">Subscribes (${subs.length})</div><ul class="sp-list">${subs.map(t=>`<li>${esc(t)}</li>`).join('')||'<li style="color:var(--t2)">none</li>'}</ul></div>`;
+  $('#sidePanel').classList.add('on');
+}
+function showTopicPanel(id){
+  const t=S.topics[id];if(!t)return;
+  const st=S.stats[id]||{};
+  const isSub=S.subs.has(id);
+  $('#spTitle').textContent=id;
+  $('#spBody').innerHTML=`
+    <div class="sp-section"><div class="sp-label">Type</div><span class="ttag">${esc((t.types||[])[0]||'?')}</span></div>
+    <div class="sp-section"><div class="sp-label">Publishers (${(t.pubs||[]).length})</div><ul class="sp-list">${(t.pubs||[]).map(p=>`<li>${esc(p)}</li>`).join('')||'<li style="color:var(--t2)">none</li>'}</ul></div>
+    <div class="sp-section"><div class="sp-label">Subscribers (${(t.subs||[]).length})</div><ul class="sp-list">${(t.subs||[]).map(s=>`<li>${esc(s)}</li>`).join('')||'<li style="color:var(--t2)">none</li>'}</ul></div>
+    ${isSub?`<div class="sp-section"><div class="sp-label">Stats</div>
+      <div class="sp-stat"><span>Hz</span><span class="v">${(st.hz||0).toFixed(1)}</span></div>
+      <div class="sp-stat"><span>Jitter</span><span class="v">${(st.jitter_ms||0).toFixed(1)} ms</span></div>
+      <div class="sp-stat"><span>CDR Size</span><span class="v">${st.avg_size?fmtB(st.avg_size):'—'}</span></div>
+      <div class="sp-stat"><span>Bandwidth</span><span class="v">${st.bw_kbps?(st.bw_kbps).toFixed(1)+' kbps':'—'}</span></div>
+    </div>`:''}
+    <div class="sp-section" style="margin-top:10px">
+      ${isSub
+        ?`<button class="btn" onclick="send({action:'subscribe',topic:'${esc(id)}'});$('[data-v=topics]').click();S.viewing='${esc(id)}';writeHash()">View messages</button>`
+        :`<button class="btn p" onclick="send({action:'subscribe',topic:'${esc(id)}'})">Subscribe</button>`}
+    </div>`;
+  $('#sidePanel').classList.add('on');
+}
+function closePanel(){$('#sidePanel').classList.remove('on')}
+
+// Resize handle
+const rh=$('#resizeH'),sp=$('#sidePanel');
+let resizing=false;
+rh.addEventListener('mousedown',e=>{if(!sp.classList.contains('on'))return;resizing=true;rh.classList.add('active');e.preventDefault()});
+document.addEventListener('mousemove',e=>{if(!resizing)return;const rect=$('#graphWrap').getBoundingClientRect();const newW=rect.right-e.clientX;sp.style.width=Math.max(180,Math.min(newW,rect.width*.6))+'px'});
+document.addEventListener('mouseup',()=>{resizing=false;rh.classList.remove('active')});
+
+// Graph search
+$('#gsearch').addEventListener('input',e=>{
+  const q=e.target.value.toLowerCase().trim();
+  if(!q){clearHighlight();return}
+  // Find matching node or topic
+  const matchN=Object.keys(S.nodes).find(id=>id.toLowerCase().includes(q));
+  const matchT=Object.keys(S.topics).find(id=>id.toLowerCase().includes(q));
+  if(matchN)highlightNode(matchN);
+  else if(matchT){
+    // Highlight all nodes connected to this topic
+    const info=S.topics[matchT];const connected=new Set([matchT,...(info.pubs||[]),...(info.subs||[])]);
+    gNodes.selectAll('g.g-node').classed('dimmed',d=>!connected.has(d.id));
+    gTopics.selectAll('g.g-topic').classed('dimmed',d=>!connected.has(d.id));
+    gLinks.selectAll('line').classed('dimmed',d=>{const s=d.source.id||d.source,t=d.target.id||d.target;return!connected.has(s)||!connected.has(t)});
+    showTopicPanel(matchT);
+  }
+  else clearHighlight();
+});
+
+// Graph namespace filter panel
+function toggleGraphFilter(){$('#gfilterPanel').classList.toggle('on')}
+
+function getTopicNamespaces(){
+  const ns=new Set();
+  Object.keys(S.topics).forEach(t=>{
+    const parts=t.split('/').filter(Boolean);
+    if(parts.length>1) ns.add('/'+parts[0]);
+  });
+  return [...ns].sort();
+}
+
+function updateGraphFilterPanel(){
+  const panel=$('#gfilterPanel');
+  const nsList=getTopicNamespaces();
+  panel.innerHTML=nsList.map(ns=>{
+    const checked=!S.graphHidden.has(ns);
+    return`<label><input type="checkbox" ${checked?'checked':''} onchange="toggleGraphNs('${esc(ns)}',this.checked)">${esc(ns)}</label>`;
+  }).join('');
+}
+
+function toggleGraphNs(ns,show){
+  if(show)S.graphHidden.delete(ns);
+  else S.graphHidden.add(ns);
+  renderGraph();
+}
+
+// =========================================================================
+// TOPICS TABLE — multi-level tree with pinned subscribed section
+// =========================================================================
+// On first graph data, auto-collapse top-level namespaces
+let _autoCollapsed = false;
+
+function topicRow(name, info, sub) {
+  const st = S.stats[name] || {}, hz = st.hz || 0;
+  return `<tr class="topic-row" data-t="${esc(name)}">
+    <td><span class="hzd ${sub ? hzC(hz) : ''}"></span></td>
+    <td class="tname" title="${esc(name)}">${esc(name)}</td>
+    <td><span class="ttag">${esc((info.types || [])[0] || '?')}</span></td>
+    <td>${(info.pubs || []).length}</td><td>${(info.subs || []).length}</td>
+    <td class="c-hz">${sub ? hz.toFixed(1) + ' Hz' : '—'}</td>
+    <td class="c-jit">${sub ? (st.jitter_ms || 0).toFixed(1) + ' ms' : '—'}</td>
+    <td class="c-sz">${sub && st.avg_size ? fmtB(st.avg_size) : '—'}</td>
+    <td class="c-bw">${sub && st.bw_kbps ? (st.bw_kbps).toFixed(1) + ' kbps' : '—'}</td>
+    <td style="text-align:right">${sub
+      ? `<button class="btn" onclick="viewT('${esc(name)}')">View</button><button class="btn r" onclick="unsub('${esc(name)}')">✕</button>`
+      : `<button class="btn p" onclick="sub('${esc(name)}')">Subscribe</button>`}</td>
+  </tr>`;
+}
+
+function buildTree(topicNames) {
+  const root = { children: new Map(), topics: [] };
+  for (const t of topicNames) {
+    const parts = t.split('/').filter(Boolean);
+    let node = root;
+    for (let i = 0; i < parts.length - 1; i++) {
+      if (!node.children.has(parts[i])) node.children.set(parts[i], { children: new Map(), topics: [] });
+      node = node.children.get(parts[i]);
+    }
+    node.topics.push(t);
+  }
+  return root;
+}
+
+function countTopics(node) {
+  let count = node.topics.length;
+  for (const child of node.children.values()) count += countTopics(child);
+  return count;
+}
+
+function renderTreeHTML(node, prefix, depth, filter, parentHidden) {
+  let html = '';
+  const sortedChildren = [...node.children.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+
+  for (const [seg, child] of sortedChildren) {
+    const fullPrefix = prefix + '/' + seg;
+    const selfCollapsed = S.collapsed.has(fullPrefix);
+    const countUnder = countTopics(child);
+    const indent = depth * 16;
+
+    // This namespace row is hidden if a parent is hidden
+    const nsHidden = parentHidden;
+    // Children under this row are hidden if parent is hidden OR this is collapsed
+    const childrenHidden = parentHidden || selfCollapsed;
+
+    html += `<tr class="ns-row${nsHidden ? ' hidden-row' : ''}" onclick="toggleNs('${esc(fullPrefix)}')">
+      <td colspan="10" style="padding-left:${8 + indent}px">
+        <span class="ns-caret ${selfCollapsed ? '' : 'open'}">▶</span>${esc(seg)}<span class="ns-count">(${countUnder})</span>
+      </td>
+    </tr>`;
+
+    // Direct topics at this namespace level
+    for (const t of child.topics.sort()) {
+      if (filter && !t.toLowerCase().includes(filter)) continue;
+      if (S.subs.has(t)) continue;
+      const info = S.topics[t];
+      if (!info) continue;
+      const st = S.stats[t] || {}, hz = st.hz || 0;
+      html += `<tr class="topic-row${childrenHidden ? ' hidden-row' : ''}" data-t="${esc(t)}">
+        <td><span class="hzd"></span></td>
+        <td class="tname" title="${esc(t)}">${esc(t)}</td>
+        <td><span class="ttag">${esc((info.types || [])[0] || '?')}</span></td>
+        <td>${(info.pubs || []).length}</td><td>${(info.subs || []).length}</td>
+        <td class="c-hz">—</td><td class="c-jit">—</td><td class="c-sz">—</td><td class="c-bw">—</td>
+        <td style="text-align:right"><button class="btn p" onclick="sub('${esc(t)}')">Subscribe</button></td>
+      </tr>`;
+    }
+
+    // Recurse into children
+    html += renderTreeHTML(child, fullPrefix, depth + 1, filter, childrenHidden);
+  }
+
+  return html;
+}
+
+function renderTopics() {
+  const filter = $('#topicFilter').value.toLowerCase().trim();
+
+  // Auto-collapse ALL namespace levels on first render
+  if (!_autoCollapsed && Object.keys(S.topics).length > 0) {
+    _autoCollapsed = true;
+    Object.keys(S.topics).forEach(t => {
+      const parts = t.split('/').filter(Boolean);
+      // Add every prefix level as collapsed
+      for (let i = 1; i < parts.length; i++) {
+        S.collapsed.add('/' + parts.slice(0, i).join('/'));
+      }
+    });
+  }
+
+  // Pinned (subscribed) topics
+  const pinned = Object.entries(S.topics)
+    .filter(([n]) => S.subs.has(n) && (!filter || n.toLowerCase().includes(filter)))
+    .sort((a, b) => a[0].localeCompare(b[0]));
+
+  const pinnedSection = $('#pinnedSection');
+  const pinnedBody = $('#pinnedBody');
+  if (pinned.length > 0) {
+    pinnedSection.style.display = 'block';
+    pinnedBody.innerHTML = pinned.map(([n, info]) => topicRow(n, info, true)).join('');
+  } else {
+    pinnedSection.style.display = 'none';
+    pinnedBody.innerHTML = '';
+  }
+
+  // Tree of all non-subscribed topics
+  const allNames = Object.keys(S.topics)
+    .filter(n => !filter || n.toLowerCase().includes(filter))
+    .sort();
+
+  const tree = buildTree(allNames);
+  const tbody = $('#topicBody');
+  tbody.innerHTML = renderTreeHTML(tree, '', 0, filter, false);
+
+  $('#tempty').style.display = allNames.length ? 'none' : 'block';
+}
+
+function toggleNs(prefix) {
+  if (S.collapsed.has(prefix)) S.collapsed.delete(prefix);
+  else S.collapsed.add(prefix);
+  renderTopics();
+}
+
+function updTopicStats() {
+  // Update both pinned and tree rows
+  $$('tr[data-t]').forEach(tr => {
+    const t = tr.dataset.t; if (!S.subs.has(t)) return;
+    const st = S.stats[t] || {}, hz = st.hz || 0;
+    const d = tr.querySelector('.hzd'); if (d) d.className = `hzd ${hzC(hz)}`;
+    const h = tr.querySelector('.c-hz'); if (h) h.textContent = hz.toFixed(1) + ' Hz';
+    const j = tr.querySelector('.c-jit'); if (j) j.textContent = (st.jitter_ms || 0).toFixed(1) + ' ms';
+    const s = tr.querySelector('.c-sz'); if (s) s.textContent = st.avg_size ? fmtB(st.avg_size) : '—';
+    const b = tr.querySelector('.c-bw'); if (b) b.textContent = st.bw_kbps ? (st.bw_kbps).toFixed(1) + ' kbps' : '—';
+  });
+}
+
+function sub(t){send({action:'subscribe',topic:t})}
+function unsub(t){send({action:'unsubscribe',topic:t});if(S.viewing===t){S.viewing=null;$('#msgC').innerHTML='';writeHash()}}
+
+function viewT(t){
+  S.viewing=t;writeHash();
+  const m=S.lastMsg[t];
+  if(m)showMsg(m);
+  else $('#msgC').innerHTML=`<div class="mpanel"><div class="mhdr"><h3>${esc(t)}</h3><button class="btn" onclick="closeMsg()">✕</button></div><div class="mbody" style="color:var(--t2)">Waiting…</div></div>`;
+  document.getElementById('msgC').scrollIntoView({behavior:'smooth'});
+}
+function showMsg(m){
+  $('#msgC').innerHTML=`<div class="mpanel"><div class="mhdr"><h3>${esc(m.topic)}</h3><div style="display:flex;gap:5px;align-items:center">
+    <span class="ttag">${esc(m.msg_type)}</span><span class="ttag">${fmtB(m.size)} CDR</span>
+    <button class="btn" onclick="send({action:'export',topic:'${esc(m.topic)}'})">Export</button>
+    <button class="btn" onclick="closeMsg()">✕</button>
+  </div></div><div class="mbody">${syntHL(JSON.stringify(m.data,null,2))}</div></div>`;
+}
+function closeMsg(){S.viewing=null;$('#msgC').innerHTML='';writeHash()}
+
+$('#topicFilter').addEventListener('input',renderTopics);
+$('#btnRefresh').addEventListener('click',()=>send({action:'refresh'}));
+
+// =========================================================================
+// Boot
+// =========================================================================
+connect();
+</script>
+</body>
+</html>

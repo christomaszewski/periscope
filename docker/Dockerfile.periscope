@@ -1,0 +1,35 @@
+FROM ros:jazzy AS builder
+ENV RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+
+RUN apt-get update && apt-get upgrade -y \
+    && apt-get install --no-install-recommends -y \
+        ros-${ROS_DISTRO}-rmw-cyclonedds-cpp \
+		  python3-pip \
+    && apt-get clean && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
+
+RUN pip3 install eclipse-zenoh websockets --break-system-packages
+
+WORKDIR /ws
+COPY ./src ./src
+RUN . /opt/ros/${ROS_DISTRO}/setup.sh && colcon build --packages-select periscope
+
+FROM ros:jazzy-ros-base
+ENV RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+
+RUN apt-get update && apt-get upgrade -y && \
+    apt-get install --no-install-recommends -y \
+        ros-${ROS_DISTRO}-rmw-cyclonedds-cpp \
+        python3-pip \
+    && pip3 install eclipse-zenoh websockets --break-system-packages && pip3 cache purge \
+    && apt-get clean && apt-get autoclean && apt-get autoremove \
+    && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
+
+WORKDIR /ws
+
+# Copy over Periscope executables
+COPY --from=builder /ws/install ./install
+
+COPY ./src/periscope/docker/entrypoint.periscope.sh /ws/entrypoint.sh
+RUN echo 'source /ws/install/setup.bash' >> /root/.bashrc
+
+ENTRYPOINT ["/ws/entrypoint.sh"]
