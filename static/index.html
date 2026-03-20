@@ -65,11 +65,13 @@ body{font-family:var(--sans);background:var(--bg0);color:var(--t0);height:100vh;
 .gfilter{position:absolute;bottom:10px;right:10px;z-index:10}
 .gfilter-btn{font-family:var(--mono);font-size:9px;padding:4px 10px;background:var(--bg1);color:var(--t2);border:1px solid var(--brd);border-radius:4px;cursor:pointer}
 .gfilter-btn:hover{color:var(--t1);background:var(--bg2)}
-.gfilter-panel{display:none;position:absolute;bottom:28px;right:0;background:var(--bg1);border:1px solid var(--brd);border-radius:4px;padding:8px;min-width:180px;max-height:300px;overflow-y:auto}
+.gfilter-panel{display:none;position:absolute;bottom:28px;right:0;background:var(--bg1);border:1px solid var(--brd);border-radius:4px;padding:8px;min-width:200px;max-height:300px;overflow-y:auto}
 .gfilter-panel.on{display:block}
 .gfilter-panel label{display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:10px;color:var(--t1);padding:3px 0;cursor:pointer}
 .gfilter-panel label:hover{color:var(--t0)}
 .gfilter-panel input[type=checkbox]{accent-color:var(--acc)}
+.gfilter-sep{border:none;border-top:1px solid var(--brd);margin:6px 0}
+.gfilter-heading{font-family:var(--mono);font-size:8px;text-transform:uppercase;letter-spacing:.5px;color:var(--t2);margin:4px 0 2px}
 
 /* Side panel */
 #sidePanel{display:none;width:320px;min-width:200px;max-width:50vw;background:var(--bg1);border-left:1px solid var(--brd);flex-shrink:0;overflow-y:auto;flex-direction:column}
@@ -149,10 +151,14 @@ body{font-family:var(--sans);background:var(--bg0);color:var(--t0);height:100vh;
 .g-topic rect{rx:4;ry:4;cursor:pointer;stroke-width:1px}
 .g-topic text{font-family:var(--mono);font-size:8px;fill:var(--t1);pointer-events:none;text-anchor:middle;dominant-baseline:central}
 .g-topic .badge-g{font-size:7px;fill:var(--t2)}
+.g-service polygon{cursor:pointer;stroke-width:1px}
+.g-service text{font-family:var(--mono);font-size:8px;fill:var(--t1);pointer-events:none;text-anchor:middle;dominant-baseline:central}
+.g-service .badge-g{font-size:7px;fill:var(--t2)}
 .g-link{stroke-width:1;fill:none;opacity:.35}
 .g-link.pub{stroke:var(--acc)} .g-link.sub{stroke:var(--grn)}
+.g-link.server{stroke:var(--yel)} .g-link.client{stroke:var(--red)}
 .dimmed{opacity:.08!important}
-.highlighted circle,.highlighted rect{stroke-width:2.5px!important}
+.highlighted circle,.highlighted rect,.highlighted polygon{stroke-width:2.5px!important}
 ::-webkit-scrollbar{width:4px} ::-webkit-scrollbar-track{background:var(--bg1)} ::-webkit-scrollbar-thumb{background:var(--brd);border-radius:2px}
 </style>
 </head>
@@ -183,11 +189,14 @@ body{font-family:var(--sans);background:var(--bg0);color:var(--t0);height:100vh;
         <div class="gleg">
           <div class="gleg-i"><div style="width:8px;height:8px;border-radius:50%;background:var(--acc)"></div>Node</div>
           <div class="gleg-i"><div style="width:10px;height:6px;border-radius:2px;background:var(--ora)"></div>Topic</div>
+          <div class="gleg-i"><svg width="10" height="10" viewBox="0 0 10 10"><polygon points="5,0 10,5 5,10 0,5" fill="var(--yel)" opacity=".7"/></svg>Service</div>
           <div class="gleg-i"><div style="width:14px;border-top:1.5px solid var(--acc);opacity:.5"></div>Pub</div>
           <div class="gleg-i"><div style="width:14px;border-top:1.5px dashed var(--grn);opacity:.5"></div>Sub</div>
+          <div class="gleg-i"><div style="width:14px;border-top:1.5px solid var(--yel);opacity:.5"></div>Server</div>
+          <div class="gleg-i"><div style="width:14px;border-top:1.5px dashed var(--red);opacity:.5"></div>Client</div>
         </div>
         <div class="gfilter">
-          <button class="gfilter-btn" onclick="toggleGraphFilter()">Filter namespaces</button>
+          <button class="gfilter-btn" onclick="toggleGraphFilter()">Filters</button>
           <div class="gfilter-panel" id="gfilterPanel"></div>
         </div>
       </div>
@@ -269,6 +278,9 @@ const S={ws:null,ok:false,nodes:{},topics:{},services:{},stats:{},subs:new Set()
   collapsed:new Set(), // collapsed namespace prefixes
   svcCollapsed:new Set(), // collapsed namespace prefixes in services view
   graphHidden:new Set(), // hidden namespace prefixes in graph view
+  showTopics:true,   // show topics in graph
+  showServices:true, // show services in graph
+  showSystem:false,  // show system topics/services
 };
 
 const $=s=>document.querySelector(s), $$=s=>document.querySelectorAll(s);
@@ -371,19 +383,26 @@ document.addEventListener('keydown',e=>{
 // =========================================================================
 // D3 GRAPH
 // =========================================================================
-let svg,gLinks,gTopics,gNodes,simulation,zoom;
+let svg,gLinks,gTopics,gServices,gNodes,simulation,zoom;
+
+// System topic/service detection
+const SYS_TOPIC_NAMES=new Set(['/rosout','/parameter_events','/clock','/ros_discovery_info']);
+const SYS_SVC_SUFFIXES=['/describe_parameters','/get_parameter_types','/get_parameters',
+  '/list_parameters','/set_parameters','/set_parameters_atomically','/get_type_description'];
+function isSystemTopic(name){return SYS_TOPIC_NAMES.has(name)}
+function isSystemService(name){return SYS_SVC_SUFFIXES.some(s=>name.endsWith(s))}
 
 function initGraph(){
   const c=$('#graphCanvas');
   svg=d3.select(c).append('svg').attr('width','100%').attr('height','100%');
   const defs=svg.append('defs');
-  [['arrow-pub','var(--acc)'],['arrow-sub','var(--grn)']].forEach(([id,col])=>{
+  [['arrow-pub','var(--acc)'],['arrow-sub','var(--grn)'],['arrow-server','var(--yel)'],['arrow-client','var(--red)']].forEach(([id,col])=>{
     defs.append('marker').attr('id',id).attr('viewBox','0 0 10 6').attr('refX',10).attr('refY',3)
       .attr('markerWidth',7).attr('markerHeight',5).attr('orient','auto')
       .append('path').attr('d','M0,0L10,3L0,6').attr('fill',col).attr('opacity',.5);
   });
   const g=svg.append('g');
-  gLinks=g.append('g');gTopics=g.append('g');gNodes=g.append('g');
+  gLinks=g.append('g');gTopics=g.append('g');gServices=g.append('g');gNodes=g.append('g');
   zoom=d3.zoom().scaleExtent([.1,4]).on('zoom',e=>g.attr('transform',e.transform));
   svg.call(zoom);
 }
@@ -401,20 +420,41 @@ function renderGraph(){
   const c=$('#graphCanvas'),w=c.clientWidth||800,h=c.clientHeight||600;
 
   let nodeData=Object.entries(S.nodes).map(([id,d])=>({id,...d,kind:'node'}));
-  let topicData=Object.entries(S.topics).map(([id,d])=>({id,...d,kind:'topic'}));
+  let topicData=[];
+  let serviceData=[];
   let links=[];
 
-  for(const[tid,info]of Object.entries(S.topics)){
-    for(const p of(info.pubs||[]))links.push({source:p,target:tid,rel:'pub'});
-    for(const s of(info.subs||[]))links.push({source:tid,target:s,rel:'sub'});
+  // Topics + pub/sub links (if enabled)
+  if(S.showTopics){
+    topicData=Object.entries(S.topics)
+      .filter(([id])=>S.showSystem||!isSystemTopic(id))
+      .map(([id,d])=>({id,...d,kind:'topic'}));
+    for(const[tid,info]of Object.entries(S.topics)){
+      if(!S.showSystem&&isSystemTopic(tid))continue;
+      for(const p of(info.pubs||[]))links.push({source:p,target:tid,rel:'pub'});
+      for(const s of(info.subs||[]))links.push({source:tid,target:s,rel:'sub'});
+    }
   }
 
-  // Namespace filter — hide topics matching any hidden prefix
+  // Services + server/client links (if enabled)
+  if(S.showServices){
+    serviceData=Object.entries(S.services)
+      .filter(([id])=>S.showSystem||!isSystemService(id))
+      .map(([id,d])=>({id,...d,kind:'service'}));
+    for(const[sid,info]of Object.entries(S.services)){
+      if(!S.showSystem&&isSystemService(sid))continue;
+      for(const sv of(info.servers||[]))links.push({source:sv,target:sid,rel:'server'});
+      for(const cl of(info.clients||[]))links.push({source:sid,target:cl,rel:'client'});
+    }
+  }
+
+  // Namespace filter — hide topics/services matching any hidden prefix
   if(S.graphHidden.size>0){
-    const isHiddenTopic=id=>[...S.graphHidden].some(p=>id.startsWith(p+'/'));
-    topicData=topicData.filter(d=>!isHiddenTopic(d.id));
-    const visibleTopics=new Set(topicData.map(d=>d.id));
-    links=links.filter(l=>{const s=l.source.id||l.source,t=l.target.id||l.target;return visibleTopics.has(s)||visibleTopics.has(t)});
+    const isHidden=id=>[...S.graphHidden].some(p=>id.startsWith(p+'/'));
+    topicData=topicData.filter(d=>!isHidden(d.id));
+    serviceData=serviceData.filter(d=>!isHidden(d.id));
+    const visibleEntities=new Set([...topicData.map(d=>d.id),...serviceData.map(d=>d.id)]);
+    links=links.filter(l=>{const s=l.source.id||l.source,t=l.target.id||l.target;return visibleEntities.has(s)||visibleEntities.has(t)});
     // Remove orphan nodes (no remaining links)
     const linkedNodes=new Set();
     links.forEach(l=>{linkedNodes.add(l.source.id||l.source);linkedNodes.add(l.target.id||l.target)});
@@ -433,15 +473,18 @@ function renderGraph(){
     });
     nodeData=nodeData.filter(d=>connected.has(d.id));
     topicData=topicData.filter(d=>connected.has(d.id));
+    serviceData=serviceData.filter(d=>connected.has(d.id));
     links=links.filter(l=>{const s=l.source.id||l.source,t=l.target.id||l.target;return connected.has(s)&&connected.has(t)});
   }
 
-  const allNodes=[...nodeData,...topicData];
+  const allNodes=[...nodeData,...topicData,...serviceData];
 
   // Links
+  const markerMap={pub:'url(#arrow-pub)',sub:'url(#arrow-sub)',server:'url(#arrow-server)',client:'url(#arrow-client)'};
+  const dashMap={sub:'4,3',client:'4,3'};
   const link=gLinks.selectAll('line').data(links,d=>`${d.source.id||d.source}-${d.target.id||d.target}-${d.rel}`);
   link.exit().remove();
-  const linkE=link.enter().append('line').attr('class',d=>`g-link ${d.rel}`).attr('marker-end',d=>d.rel==='pub'?'url(#arrow-pub)':'url(#arrow-sub)').attr('stroke-dasharray',d=>d.rel==='sub'?'4,3':null);
+  const linkE=link.enter().append('line').attr('class',d=>`g-link ${d.rel}`).attr('marker-end',d=>markerMap[d.rel]).attr('stroke-dasharray',d=>dashMap[d.rel]||null);
   const linkM=linkE.merge(link);
 
   // Topics
@@ -451,7 +494,6 @@ function renderGraph(){
   const tw=d=>Math.max(d.id.split('/').pop().length*5.5+24,55);
   topicE.append('rect').attr('width',tw).attr('height',22).attr('x',d=>-tw(d)/2).attr('y',-11).attr('fill','var(--bg2)').attr('stroke','var(--ora)');
   topicE.append('text').text(d=>d.id.split('/').pop()||d.id).attr('dy','.3em');
-  // Pub/sub count badges
   topicE.append('text').attr('class','badge-g').attr('dy','.3em').attr('dx',d=>tw(d)/2+4);
   topicE.append('title').text(d=>d.id+(d.types?` [${d.types[0]}]`:''));
   topicE.on('dblclick',(e,d)=>{e.stopPropagation();isolate(d.id)});
@@ -462,6 +504,24 @@ function renderGraph(){
   // Update topic colors by rate + badges
   topicM.select('rect').attr('stroke',d=>{const st=S.stats[d.id];return st?.hz?rateColor(st.hz):'var(--ora)'});
   topicM.select('.badge-g').text(d=>{const np=(d.pubs||[]).length,ns=(d.subs||[]).length;return`${np}↑${ns}↓`});
+
+  // Services (diamond shape)
+  const svc=gServices.selectAll('g.g-service').data(serviceData,d=>d.id);
+  svc.exit().remove();
+  const svcE=svc.enter().append('g').attr('class','g-service');
+  const sw=d=>Math.max(d.id.split('/').pop().length*5.5+24,55);
+  const dh=14; // diamond half-height
+  svcE.append('polygon').attr('points',d=>{const hw=sw(d)/2;return`0,${-dh} ${hw},0 0,${dh} ${-hw},0`}).attr('fill','var(--bg2)').attr('stroke','var(--yel)');
+  svcE.append('text').text(d=>d.id.split('/').pop()||d.id).attr('dy','.3em');
+  svcE.append('text').attr('class','badge-g').attr('dy','.3em').attr('dx',d=>sw(d)/2+4);
+  svcE.append('title').text(d=>d.id+(d.types?` [${d.types[0]}]`:''));
+  svcE.on('dblclick',(e,d)=>{e.stopPropagation();isolate(d.id)});
+  svcE.on('click',(e,d)=>{e.stopPropagation();showServicePanel(d.id)});
+  svcE.call(d3.drag().on('start',(e,d)=>{if(!e.active)simulation.alphaTarget(.3).restart();d.fx=d.x;d.fy=d.y}).on('drag',(e,d)=>{d.fx=e.x;d.fy=e.y}).on('end',(e,d)=>{if(!e.active)simulation.alphaTarget(0);d.fx=null;d.fy=null}));
+  const svcM=svcE.merge(svc);
+
+  // Update service badges
+  svcM.select('.badge-g').text(d=>{const ns=(d.servers||[]).length,nc=(d.clients||[]).length;return`${ns}S ${nc}C`});
 
   // Nodes
   const node=gNodes.selectAll('g.g-node').data(nodeData,d=>d.id);
@@ -476,7 +536,7 @@ function renderGraph(){
   const nodeM=nodeE.merge(node);
 
   // Highlighting
-  applyHighlight(linkM,topicM,nodeM);
+  applyHighlight(linkM,topicM,svcM,nodeM);
 
   // Click background to clear
   svg.on('click',()=>{clearHighlight();closePanel()});
@@ -484,15 +544,16 @@ function renderGraph(){
   function ticked(){
     linkM.attr('x1',d=>d.source.x).attr('y1',d=>d.source.y).attr('x2',d=>d.target.x).attr('y2',d=>d.target.y);
     topicM.attr('transform',d=>`translate(${d.x},${d.y})`);
+    svcM.attr('transform',d=>`translate(${d.x},${d.y})`);
     nodeM.attr('transform',d=>`translate(${d.x},${d.y})`);
   }
 
   if(simulation)simulation.stop();
   simulation=d3.forceSimulation(allNodes)
-    .force('link',d3.forceLink(links).id(d=>d.id).distance(S.iso?120:90).strength(.4))
-    .force('charge',d3.forceManyBody().strength(S.iso?-300:-200))
+    .force('link',d3.forceLink(links).id(d=>d.id).distance(S.iso?140:120).strength(.3))
+    .force('charge',d3.forceManyBody().strength(S.iso?-500:-400))
     .force('center',d3.forceCenter(w/2,h/2))
-    .force('collision',d3.forceCollide().radius(30))
+    .force('collision',d3.forceCollide().radius(45))
     .on('tick',ticked).alpha(.6).restart();
 }
 
@@ -511,8 +572,16 @@ function highlightNode(id){
       (info.subs||[]).forEach(s=>connected.add(s));
     }
   });
+  Object.entries(S.services).forEach(([sid,info])=>{
+    if((info.servers||[]).includes(id)||(info.clients||[]).includes(id)){
+      connected.add(sid);
+      (info.servers||[]).forEach(p=>connected.add(p));
+      (info.clients||[]).forEach(p=>connected.add(p));
+    }
+  });
   gNodes.selectAll('g.g-node').classed('dimmed',d=>!connected.has(d.id)).classed('highlighted',d=>d.id===id);
   gTopics.selectAll('g.g-topic').classed('dimmed',d=>!connected.has(d.id));
+  gServices.selectAll('g.g-service').classed('dimmed',d=>!connected.has(d.id));
   gLinks.selectAll('line').classed('dimmed',d=>{const s=d.source.id||d.source,t=d.target.id||d.target;return!connected.has(s)||!connected.has(t)});
   showNodePanel(id);
 }
@@ -520,9 +589,10 @@ function clearHighlight(){
   S.highlight=null;
   gNodes.selectAll('.g-node').classed('dimmed',false).classed('highlighted',false);
   gTopics.selectAll('.g-topic').classed('dimmed',false);
+  gServices.selectAll('.g-service').classed('dimmed',false);
   gLinks.selectAll('line').classed('dimmed',false);
 }
-function applyHighlight(linkM,topicM,nodeM){
+function applyHighlight(linkM,topicM,svcM,nodeM){
   if(!S.highlight)return;
   highlightNode(S.highlight);// reapply
 }
@@ -530,17 +600,32 @@ function applyHighlight(linkM,topicM,nodeM){
 // Side panel
 function showNodePanel(id){
   const n=S.nodes[id];if(!n)return;
-  const pubs=[],subs=[];
+  const pubs=[],subs=[],serves=[],calls=[];
   Object.entries(S.topics).forEach(([tid,info])=>{
     if((info.pubs||[]).includes(id))pubs.push(tid);
     if((info.subs||[]).includes(id))subs.push(tid);
+  });
+  Object.entries(S.services).forEach(([sid,info])=>{
+    if((info.servers||[]).includes(id))serves.push(sid);
+    if((info.clients||[]).includes(id))calls.push(sid);
   });
   $('#spTitle').textContent=n.name;
   $('#spBody').innerHTML=`
     <div class="sp-section"><div class="sp-label">Full name</div>${esc(id)}</div>
     <div class="sp-section"><div class="sp-label">Namespace</div>${esc(n.ns)}</div>
     <div class="sp-section"><div class="sp-label">Publishes (${pubs.length})</div><ul class="sp-list">${pubs.map(t=>`<li>${esc(t)}</li>`).join('')||'<li style="color:var(--t2)">none</li>'}</ul></div>
-    <div class="sp-section"><div class="sp-label">Subscribes (${subs.length})</div><ul class="sp-list">${subs.map(t=>`<li>${esc(t)}</li>`).join('')||'<li style="color:var(--t2)">none</li>'}</ul></div>`;
+    <div class="sp-section"><div class="sp-label">Subscribes (${subs.length})</div><ul class="sp-list">${subs.map(t=>`<li>${esc(t)}</li>`).join('')||'<li style="color:var(--t2)">none</li>'}</ul></div>
+    <div class="sp-section"><div class="sp-label">Serves (${serves.length})</div><ul class="sp-list">${serves.map(s=>`<li>${esc(s)}</li>`).join('')||'<li style="color:var(--t2)">none</li>'}</ul></div>
+    <div class="sp-section"><div class="sp-label">Calls (${calls.length})</div><ul class="sp-list">${calls.map(s=>`<li>${esc(s)}</li>`).join('')||'<li style="color:var(--t2)">none</li>'}</ul></div>`;
+  $('#sidePanel').classList.add('on');
+}
+function showServicePanel(id){
+  const svc=S.services[id];if(!svc)return;
+  $('#spTitle').textContent=id;
+  $('#spBody').innerHTML=`
+    <div class="sp-section"><div class="sp-label">Type</div><span class="ttag">${esc((svc.types||[])[0]||'?')}</span></div>
+    <div class="sp-section"><div class="sp-label">Servers (${(svc.servers||[]).length})</div><ul class="sp-list">${(svc.servers||[]).map(s=>`<li>${esc(s)}</li>`).join('')||'<li style="color:var(--t2)">none</li>'}</ul></div>
+    <div class="sp-section"><div class="sp-label">Clients (${(svc.clients||[]).length})</div><ul class="sp-list">${(svc.clients||[]).map(s=>`<li>${esc(s)}</li>`).join('')||'<li style="color:var(--t2)">none</li>'}</ul></div>`;
   $('#sidePanel').classList.add('on');
 }
 function showTopicPanel(id){
@@ -578,17 +663,25 @@ document.addEventListener('mouseup',()=>{resizing=false;rh.classList.remove('act
 $('#gsearch').addEventListener('input',e=>{
   const q=e.target.value.toLowerCase().trim();
   if(!q){clearHighlight();return}
-  // Find matching node or topic
   const matchN=Object.keys(S.nodes).find(id=>id.toLowerCase().includes(q));
   const matchT=Object.keys(S.topics).find(id=>id.toLowerCase().includes(q));
+  const matchS=Object.keys(S.services).find(id=>id.toLowerCase().includes(q));
   if(matchN)highlightNode(matchN);
   else if(matchT){
-    // Highlight all nodes connected to this topic
     const info=S.topics[matchT];const connected=new Set([matchT,...(info.pubs||[]),...(info.subs||[])]);
     gNodes.selectAll('g.g-node').classed('dimmed',d=>!connected.has(d.id));
     gTopics.selectAll('g.g-topic').classed('dimmed',d=>!connected.has(d.id));
+    gServices.selectAll('g.g-service').classed('dimmed',()=>true);
     gLinks.selectAll('line').classed('dimmed',d=>{const s=d.source.id||d.source,t=d.target.id||d.target;return!connected.has(s)||!connected.has(t)});
     showTopicPanel(matchT);
+  }
+  else if(matchS){
+    const info=S.services[matchS];const connected=new Set([matchS,...(info.servers||[]),...(info.clients||[])]);
+    gNodes.selectAll('g.g-node').classed('dimmed',d=>!connected.has(d.id));
+    gTopics.selectAll('g.g-topic').classed('dimmed',()=>true);
+    gServices.selectAll('g.g-service').classed('dimmed',d=>!connected.has(d.id));
+    gLinks.selectAll('line').classed('dimmed',d=>{const s=d.source.id||d.source,t=d.target.id||d.target;return!connected.has(s)||!connected.has(t)});
+    showServicePanel(matchS);
   }
   else clearHighlight();
 });
@@ -605,15 +698,50 @@ function getTopicNamespaces(){
   return [...ns].sort();
 }
 
-function updateGraphFilterPanel(){
-  const panel=$('#gfilterPanel');
-  const nsList=getTopicNamespaces();
-  panel.innerHTML=nsList.map(ns=>{
-    const checked=!S.graphHidden.has(ns);
-    return`<label><input type="checkbox" ${checked?'checked':''} onchange="toggleGraphNs('${esc(ns)}',this.checked)">${esc(ns)}</label>`;
-  }).join('');
+function getServiceNamespaces(){
+  const ns=new Set();
+  Object.keys(S.services).forEach(s=>{
+    const parts=s.split('/').filter(Boolean);
+    if(parts.length>1) ns.add('/'+parts[0]);
+  });
+  return [...ns].sort();
 }
 
+function updateGraphFilterPanel(){
+  const panel=$('#gfilterPanel');
+  const topicNs=getTopicNamespaces();
+  const svcNs=getServiceNamespaces();
+  const allNs=[...new Set([...topicNs,...svcNs])].sort();
+
+  let html='';
+  // Entity type toggles
+  html+=`<div class="gfilter-heading">Show in graph</div>`;
+  html+=`<label><input type="checkbox" ${S.showTopics?'checked':''} onchange="toggleGraphEntity('topics',this.checked)">Topics</label>`;
+  html+=`<label><input type="checkbox" ${S.showServices?'checked':''} onchange="toggleGraphEntity('services',this.checked)">Services</label>`;
+  html+=`<hr class="gfilter-sep">`;
+  // System filter
+  html+=`<label><input type="checkbox" ${S.showSystem?'checked':''} onchange="toggleGraphSystem(this.checked)">Show system topics/services</label>`;
+  // Namespace filters
+  if(allNs.length>0){
+    html+=`<hr class="gfilter-sep">`;
+    html+=`<div class="gfilter-heading">Namespaces</div>`;
+    html+=allNs.map(ns=>{
+      const checked=!S.graphHidden.has(ns);
+      return`<label><input type="checkbox" ${checked?'checked':''} onchange="toggleGraphNs('${esc(ns)}',this.checked)">${esc(ns)}</label>`;
+    }).join('');
+  }
+  panel.innerHTML=html;
+}
+
+function toggleGraphEntity(type,show){
+  if(type==='topics')S.showTopics=show;
+  else if(type==='services')S.showServices=show;
+  renderGraph();
+}
+function toggleGraphSystem(show){
+  S.showSystem=show;
+  renderGraph();renderTopics();renderServices();
+}
 function toggleGraphNs(ns,show){
   if(show)S.graphHidden.delete(ns);
   else S.graphHidden.add(ns);
@@ -725,7 +853,7 @@ function renderTopics() {
 
   // Pinned (subscribed) topics
   const pinned = Object.entries(S.topics)
-    .filter(([n]) => S.subs.has(n) && (!filter || n.toLowerCase().includes(filter)))
+    .filter(([n]) => S.subs.has(n) && (S.showSystem || !isSystemTopic(n)) && (!filter || n.toLowerCase().includes(filter)))
     .sort((a, b) => a[0].localeCompare(b[0]));
 
   const pinnedSection = $('#pinnedSection');
@@ -740,6 +868,7 @@ function renderTopics() {
 
   // Tree of all non-subscribed topics
   const allNames = Object.keys(S.topics)
+    .filter(n => S.showSystem || !isSystemTopic(n))
     .filter(n => !filter || n.toLowerCase().includes(filter))
     .sort();
 
@@ -807,7 +936,7 @@ function renderServices() {
     });
   }
 
-  const allNames = Object.keys(S.services).filter(n => !filter || n.toLowerCase().includes(filter)).sort();
+  const allNames = Object.keys(S.services).filter(n => S.showSystem || !isSystemService(n)).filter(n => !filter || n.toLowerCase().includes(filter)).sort();
   const tree = buildTree(allNames);
   $('#svcBody').innerHTML = renderSvcTreeHTML(tree, '', 0, filter, false);
   $('#svcEmpty').style.display = allNames.length ? 'none' : 'block';

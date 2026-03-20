@@ -224,7 +224,29 @@ class PeriscopeNode(Node):
         for srv_name, type_list in self.get_service_names_and_types():
             if srv_name.startswith("/periscope"):
                 continue
-            services[srv_name] = {"types": type_list}
+            services[srv_name] = {"types": type_list, "servers": [], "clients": []}
+
+        # Discover service servers and clients per node
+        for node_full, node_info in nodes.items():
+            n_name = node_info["name"]
+            n_ns = node_info["ns"]
+            try:
+                for srv_name, _ in self.get_service_names_and_types_by_node(n_name, n_ns):
+                    if srv_name in services:
+                        services[srv_name]["servers"].append(node_full)
+            except Exception:
+                pass
+            try:
+                for srv_name, _ in self.get_client_names_and_types_by_node(n_name, n_ns):
+                    if srv_name in services:
+                        services[srv_name]["clients"].append(node_full)
+            except Exception:
+                pass
+
+        # Deduplicate
+        for srv_info in services.values():
+            srv_info["servers"] = list(set(srv_info["servers"]))
+            srv_info["clients"] = list(set(srv_info["clients"]))
 
         changed = False
         with self._lock:
